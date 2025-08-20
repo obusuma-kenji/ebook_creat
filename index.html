@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>🚀 E-Book Forge: The Genesis Editor</title>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap');
+        
+        :root {
+            --font-sans: 'Noto Sans JP', sans-serif;
+            --font-mono: 'Orbitron', sans-serif;
+            
+            /* Light Theme */
+            --light-bg: #f0f2f5;
+            --light-paper: #ffffff;
+            --light-ink: #1a202c;
+            --light-ui-bg: rgba(255, 255, 255, 0.7);
+            --light-border: #cbd5e0;
+            --light-primary: #2563eb;
+
+            /* Sepia Theme */
+            --sepia-bg: #f1e7d0;
+            --sepia-paper: #fbf0d9;
+            --sepia-ink: #5d4037;
+            --sepia-ui-bg: rgba(245, 235, 215, 0.7);
+            --sepia-border: #d7c6a5;
+            --sepia-primary: #8d6e63;
+
+            /* Dark Theme */
+            --dark-bg: linear-gradient(135deg, #0c0c2e 0%, #1a1a3e 100%);
+            --dark-paper: #1a202c;
+            --dark-ink: #e2e8f0;
+            --dark-ui-bg: rgba(15, 23, 42, 0.7);
+            --dark-border: #4a5568;
+            --dark-primary: #00ffff;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-sans);
+            overflow: hidden;
+            height: 100vh;
+            transition: background 0.5s, color 0.5s;
+        }
+
+        body[data-theme="light"] { background: var(--light-bg); color: var(--light-ink); }
+        body[data-theme="sepia"] { background: var(--sepia-bg); color: var(--sepia-ink); }
+        body[data-theme="dark"] { background: var(--dark-bg); color: var(--dark-ink); }
+
+        .stars { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
+        .star { position: absolute; background: #fff; border-radius: 50%; animation: twinkle 3s infinite; }
+        @keyframes twinkle { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+
+        .app-container { display: flex; height: 100vh; width: 100%; }
+
+        /* --- Sidebar (Table of Contents) --- */
+        .sidebar {
+            width: 280px;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            padding: 1rem;
+            backdrop-filter: blur(10px);
+            transition: background-color 0.5s, border-color 0.5s;
+        }
+        body[data-theme="light"] .sidebar { background-color: var(--light-ui-bg); border-right: 1px solid var(--light-border); }
+        body[data-theme="sepia"] .sidebar { background-color: var(--sepia-ui-bg); border-right: 1px solid var(--sepia-border); }
+        body[data-theme="dark"] .sidebar { background-color: var(--dark-ui-bg); border-right: 1px solid var(--dark-border); }
+
+        .sidebar-header {
+            font-family: var(--font-mono);
+            padding-bottom: 1rem;
+            margin-bottom: 1rem;
+            border-bottom: 1px solid;
+            border-color: inherit;
+        }
+        body[data-theme="dark"] .sidebar-header { border-color: var(--dark-primary); color: var(--dark-primary); }
+
+        .toc-list { list-style: none; flex-grow: 1; overflow-y: auto; }
+        .toc-chapter { margin-bottom: 0.5rem; }
+        .toc-front-matter-page, .toc-chapter-title, .toc-page {
+            display: flex; align-items: center; gap: 0.5rem;
+            padding: 0.5rem; border-radius: 4px;
+            transition: background-color 0.2s;
+        }
+        .toc-chapter-title { cursor: grab; font-weight: 700; }
+        .toc-page { cursor: pointer; font-size: 0.9em; padding-left: 2.5rem; }
+        .toc-front-matter-page { cursor: pointer; font-weight: 500; }
+        
+        .toc-title-text { flex-grow: 1; }
+        .toc-title-text[contenteditable="true"] { background-color: rgba(255,255,255,0.1); outline: 1px solid var(--dark-primary); }
+
+        .toc-actions { display: none; }
+        .toc-front-matter-page:hover .toc-actions, .toc-chapter-title:hover .toc-actions, .toc-page:hover .toc-actions { display: block; }
+        .delete-btn { background: none; border: none; cursor: pointer; color: inherit; opacity: 0.6; }
+        .delete-btn:hover { opacity: 1; color: #ff4444; }
+
+        .toc-front-matter-page.active, .toc-page.active, .toc-chapter-title.active {
+            background-color: rgba(0, 255, 255, 0.2);
+            color: var(--dark-primary);
+        }
+        body[data-theme="light"] .toc-front-matter-page.active, body[data-theme="light"] .toc-page.active, body[data-theme="light"] .toc-chapter-title.active { background-color: rgba(37, 99, 235, 0.1); color: var(--light-primary); }
+        body[data-theme="sepia"] .toc-front-matter-page.active, body[data-theme="sepia"] .toc-page.active, body[data-theme="sepia"] .toc-chapter-title.active { background-color: rgba(141, 110, 99, 0.1); color: var(--sepia-primary); }
+        
+        .dragging { opacity: 0.5; background: #888; }
+
+        .sidebar-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 1rem;}
+        .sidebar-footer button { width: 100%; }
+        .sidebar-footer .full-width { grid-column: 1 / -1; }
+
+
+        /* --- Main Content (Editor & Preview) --- */
+        .main-content {
+            flex-grow: 1; display: grid; grid-template-columns: 1fr 1fr;
+            gap: 1px; background-color: var(--dark-border);
+        }
+        body[data-theme="light"] .main-content { background-color: var(--light-border); }
+        body[data-theme="sepia"] .main-content { background-color: var(--sepia-border); }
+
+        .editor-pane, .preview-pane {
+            overflow-y: auto; padding: 2rem; transition: background-color 0.5s;
+        }
+        body[data-theme="light"] .editor-pane, body[data-theme="light"] .preview-pane { background-color: var(--light-bg); }
+        body[data-theme="sepia"] .editor-pane, body[data-theme="sepia"] .preview-pane { background-color: var(--sepia-bg); }
+        body[data-theme="dark"] .editor-pane, body[data-theme="dark"] .preview-pane { background-color: #0f1115; }
+
+        .editor-content, .preview-content {
+            max-width: 800px; margin: 0 auto; padding: 3rem; min-height: 100%;
+            outline: none; transition: background-color 0.5s, color 0.5s;
+        }
+        body[data-theme="light"] .editor-content, body[data-theme="light"] .preview-content { background-color: var(--light-paper); color: var(--light-ink); }
+        body[data-theme="sepia"] .editor-content, body[data-theme="sepia"] .preview-content { background-color: var(--sepia-paper); color: var(--sepia-ink); }
+        body[data-theme="dark"] .editor-content, body[data-theme="dark"] .preview-content { background-color: var(--dark-paper); color: var(--dark-ink); }
+
+        /* --- Settings Panel --- */
+        .settings-panel {
+            width: 280px; flex-shrink: 0; padding: 1rem;
+            backdrop-filter: blur(10px); transition: background-color 0.5s, border-color 0.5s;
+        }
+        body[data-theme="light"] .settings-panel { background-color: var(--light-ui-bg); border-left: 1px solid var(--light-border); }
+        body[data-theme="sepia"] .settings-panel { background-color: var(--sepia-ui-bg); border-left: 1px solid var(--sepia-border); }
+        body[data-theme="dark"] .settings-panel { background-color: var(--dark-ui-bg); border-left: 1px solid var(--dark-border); }
+        
+        .setting-group { margin-bottom: 1.5rem; }
+        .setting-group h4 { margin-bottom: 0.75rem; font-family: var(--font-mono); }
+        .theme-buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; }
+        .slider-group { display: flex; align-items: center; gap: 1rem; }
+        .slider-group input[type="range"] { flex-grow: 1; }
+
+        /* --- Shared UI Components --- */
+        .control-btn {
+            display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+            background: linear-gradient(45deg, #00ffff, #0077ff);
+            border: none; color: #fff; padding: 0.6rem 1rem; border-radius: 8px;
+            font-family: var(--font-mono); font-weight: bold; cursor: pointer;
+            transition: all .3s ease; box-shadow: 0 0 15px rgba(0, 255, 255, .3); font-size: 0.9em;
+        }
+        .control-btn:hover { transform: translateY(-2px); box-shadow: 0 5px 25px rgba(0, 255, 255, .8); }
+        .control-btn.secondary { background: rgba(255,255,255,0.1); border: 1px solid var(--dark-border); color: var(--dark-ink); }
+        body[data-theme="light"] .control-btn.secondary { border-color: var(--light-border); color: var(--light-ink); }
+        body[data-theme="sepia"] .control-btn.secondary { border-color: var(--sepia-border); color: var(--sepia-ink); }
+        .control-btn.danger { background: linear-gradient(45deg, #ff4444, #cc0000); }
+        .control-btn.export { background: linear-gradient(45deg, #ffd700, #ff8800); }
+
+        input[type="text"] {
+            width: 100%; padding: 0.5rem; border-radius: 4px; font-family: var(--font-sans);
+            color: inherit; background-color: rgba(0,0,0,0.2); border: 1px solid; border-color: inherit;
+        }
+        
+        /* --- Modal --- */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); backdrop-filter: blur(10px);
+            display: none; align-items: center; justify-content: center; z-index: 1000;
+        }
+        .modal-content {
+            padding: 2rem; border-radius: 1rem; text-align: center;
+            max-width: 400px;
+        }
+        body[data-theme="dark"] .modal-content { background: var(--dark-ui-bg); border: 1px solid var(--dark-border); }
+        .modal-content p { margin-bottom: 1.5rem; }
+        .modal-actions { display: flex; justify-content: center; gap: 1rem; }
+
+        /* Responsive */
+        @media (max-width: 1024px) {
+            .main-content { grid-template-columns: 1fr; }
+            .preview-pane { display: none; }
+            .sidebar, .settings-panel { width: 250px; }
+        }
+        @media (max-width: 768px) {
+            .app-container { flex-direction: column; }
+            .sidebar, .settings-panel { display: none; }
+            .main-content { height: 100%; }
+        }
+    </style>
+</head>
+<body data-theme="dark">
+    <div class="stars" id="stars"></div>
+
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <h2 class="sidebar-header">目次</h2>
+            <div class="sidebar-book-info">
+                <input type="text" id="bookTitle" placeholder="書籍タイトル">
+                <input type="text" id="bookAuthor" placeholder="著者名" style="margin-top: 0.5rem;">
+            </div>
+            <hr style="margin: 1rem 0; border-color: inherit;">
+            <ul id="tocList" class="toc-list"></ul>
+            <div class="sidebar-footer">
+                <button class="control-btn secondary" id="addFrontMatterBtn"><i data-lucide="bookmark-plus"></i>前書き等</button>
+                <button class="control-btn secondary" id="addChapterBtn"><i data-lucide="folder-plus"></i>章</button>
+                <button class="control-btn full-width" id="addPageBtn"><i data-lucide="file-plus-2"></i>ページ追加</button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <div class="editor-pane">
+                <div id="editorContent" class="editor-content" contenteditable="true"></div>
+            </div>
+            <div class="preview-pane">
+                <div id="previewContent" class="preview-content"></div>
+            </div>
+        </main>
+
+        <!-- Settings Panel -->
+        <aside class="settings-panel">
+            <h2 class="sidebar-header">設定</h2>
+            <div class="setting-group">
+                <h4>テーマ</h4>
+                <div class="theme-buttons">
+                    <button class="control-btn secondary" data-theme="light">Light</button>
+                    <button class="control-btn secondary" data-theme="sepia">Sepia</button>
+                    <button class="control-btn secondary" data-theme="dark">Dark</button>
+                </div>
+            </div>
+            <div class="setting-group">
+                <h4>表示</h4>
+                <div class="slider-group">
+                    <i data-lucide="minus"></i>
+                    <input type="range" id="fontSize" min="12" max="32" step="1">
+                    <i data-lucide="plus"></i>
+                </div>
+                 <div class="slider-group" style="margin-top: 1rem;">
+                    <i data-lucide="arrow-left-right"></i>
+                    <input type="range" id="lineHeight" min="1.2" max="2.5" step="0.1">
+                </div>
+            </div>
+            <hr style="margin: 1rem 0; border-color: inherit;">
+            <button class="control-btn export" id="exportBtn"><i data-lucide="download"></i>HTMLエクスポート</button>
+            <button class="control-btn danger" id="newBookBtn" style="margin-top: 0.5rem;"><i data-lucide="trash-2"></i>新しい作品を始める</button>
+        </aside>
+    </div>
+    
+    <!-- Confirmation Modal -->
+    <div id="confirmationModal" class="modal-overlay">
+        <div class="modal-content">
+            <p id="modalMessage"></p>
+            <div class="modal-actions">
+                <button id="modalConfirmBtn" class="control-btn danger">はい</button>
+                <button id="modalCancelBtn" class="control-btn secondary">いいえ</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    class EbookForgeApp {
+        constructor() {
+            this.editorEl = document.getElementById('editorContent');
+            this.previewEl = document.getElementById('previewContent');
+            this.tocEl = document.getElementById('tocList');
+            this.bookTitleEl = document.getElementById('bookTitle');
+            this.bookAuthorEl = document.getElementById('bookAuthor');
+            this.modalEl = document.getElementById('confirmationModal');
+
+            this.book = this.loadData('ebook_forge_book');
+            this.settings = this.loadData('ebook_forge_settings', { theme: 'dark', fontSize: 18, lineHeight: 1.8 });
+            this.activePageId = this.book.frontMatterPages[0]?.id || this.book.chapters[0]?.pages[0]?.id || null;
+            this.draggedItem = null;
+            this.confirmCallback = null;
+
+            this.init();
+        }
+
+        init() {
+            this.createStars();
+            this.applySettings();
+            this.render();
+            this.setupEventListeners();
+            lucide.createIcons();
+            console.log("E-Book Forge Initialized.");
+        }
+
+        loadData(key, defaultValue = this.getDefaultBook()) {
+            try {
+                const data = localStorage.getItem(key);
+                const book = data ? JSON.parse(data) : defaultValue;
+                if (!book.frontMatterPages) {
+                    book.frontMatterPages = [];
+                }
+                return book;
+            } catch (e) { console.error(`Failed to load data for ${key}`, e); return defaultValue; }
+        }
+
+        saveData(key, data) {
+            try { localStorage.setItem(key, JSON.stringify(data)); } 
+            catch (e) { console.error(`Failed to save data for ${key}`, e); }
+        }
+
+        getDefaultBook() {
+            const pageId = crypto.randomUUID();
+            return {
+                title: '無題の作品', author: '名無しの著者',
+                frontMatterPages: [],
+                chapters: [{ id: crypto.randomUUID(), title: '第一章', pages: [{ id: pageId, content: '<h1>物語を始めよう</h1><p>ここに本文を入力します。</p>' }] }]
+            };
+        }
+        
+        render() {
+            this.renderBookInfo();
+            this.renderTOC();
+            this.renderEditorAndPreview();
+        }
+
+        renderBookInfo() {
+            this.bookTitleEl.value = this.book.title;
+            this.bookAuthorEl.value = this.book.author;
+        }
+
+        renderTOC() {
+            this.tocEl.innerHTML = '';
+            
+            // Render Front Matter
+            const frontMatterList = document.createElement('ul');
+            this.book.frontMatterPages.forEach(page => {
+                const pageEl = document.createElement('li');
+                pageEl.className = 'toc-front-matter-page';
+                pageEl.dataset.id = page.id;
+                if (page.id === this.activePageId) pageEl.classList.add('active');
+                pageEl.innerHTML = `
+                    <i data-lucide="bookmark"></i>
+                    <span class="toc-title-text" data-id="${page.id}" data-type="frontMatter">${this.escapeHtml(page.title)}</span>
+                    <div class="toc-actions">
+                        <button class="delete-btn" data-id="${page.id}" data-type="frontMatter"><i data-lucide="trash-2" style="pointer-events:none;"></i></button>
+                    </div>`;
+                frontMatterList.appendChild(pageEl);
+            });
+            this.tocEl.appendChild(frontMatterList);
+            
+            if(this.book.frontMatterPages.length > 0 && this.book.chapters.length > 0) {
+                 this.tocEl.appendChild(document.createElement('hr'));
+            }
+
+            // Render Chapters
+            const chaptersList = document.createElement('ul');
+            this.book.chapters.forEach((chapter) => {
+                const chapterEl = document.createElement('li');
+                chapterEl.className = 'toc-chapter';
+                chapterEl.innerHTML = `
+                    <div class="toc-chapter-title" draggable="true" data-id="${chapter.id}" data-type="chapter">
+                        <i data-lucide="folder"></i>
+                        <span class="toc-title-text" data-id="${chapter.id}" data-type="chapter">${this.escapeHtml(chapter.title)}</span>
+                        <div class="toc-actions">
+                            <button class="delete-btn" data-id="${chapter.id}" data-type="chapter"><i data-lucide="trash-2" style="pointer-events:none;"></i></button>
+                        </div>
+                    </div>`;
+                
+                const pagesList = document.createElement('ul');
+                chapter.pages.forEach((page, pageIndex) => {
+                    const pageEl = document.createElement('li');
+                    pageEl.className = 'toc-page';
+                    pageEl.dataset.id = page.id;
+                    if (page.id === this.activePageId) pageEl.classList.add('active');
+                    pageEl.innerHTML = `
+                        <span class="toc-page-text">ページ ${pageIndex + 1}</span>
+                        <div class="toc-actions">
+                            <button class="delete-btn" data-id="${page.id}" data-type="page"><i data-lucide="trash-2" style="pointer-events:none;"></i></button>
+                        </div>`;
+                    pagesList.appendChild(pageEl);
+                });
+                chapterEl.appendChild(pagesList);
+                chaptersList.appendChild(chapterEl);
+            });
+            this.tocEl.appendChild(chaptersList);
+            lucide.createIcons();
+        }
+
+        renderEditorAndPreview() {
+            const { page } = this.findPage(this.activePageId, true) || {};
+            if (page) {
+                this.editorEl.innerHTML = page.content;
+                this.previewEl.innerHTML = page.content;
+            } else {
+                this.editorEl.innerHTML = 'ページが選択されていません。';
+                this.previewEl.innerHTML = '';
+            }
+        }
+
+        applySettings() {
+            document.body.dataset.theme = this.settings.theme;
+            this.editorEl.style.fontSize = `${this.settings.fontSize}px`;
+            this.editorEl.style.lineHeight = this.settings.lineHeight;
+            this.previewEl.style.fontSize = `${this.settings.fontSize}px`;
+            this.previewEl.style.lineHeight = this.settings.lineHeight;
+            document.getElementById('fontSize').value = this.settings.fontSize;
+            document.getElementById('lineHeight').value = this.settings.lineHeight;
+        }
+
+        setupEventListeners() {
+            this.bookTitleEl.addEventListener('input', e => { this.book.title = e.target.value; this.saveData('ebook_forge_book', this.book); });
+            this.bookAuthorEl.addEventListener('input', e => { this.book.author = e.target.value; this.saveData('ebook_forge_book', this.book); });
+
+            this.editorEl.addEventListener('input', () => {
+                const { page } = this.findPage(this.activePageId, true) || {};
+                if (page) {
+                    page.content = this.editorEl.innerHTML;
+                    this.previewEl.innerHTML = page.content;
+                    this.saveData('ebook_forge_book', this.book);
+                }
+            });
+
+            this.tocEl.addEventListener('click', e => {
+                const itemEl = e.target.closest('.toc-page, .toc-front-matter-page');
+                const deleteBtn = e.target.closest('.delete-btn');
+                if (deleteBtn) {
+                    const { id, type } = deleteBtn.dataset;
+                    if (type === 'chapter') this.deleteChapter(id);
+                    else if (type === 'page') this.deletePage(id);
+                    else if (type === 'frontMatter') this.deleteFrontMatterPage(id);
+                } else if (itemEl) {
+                    this.setActivePage(itemEl.dataset.id);
+                }
+            });
+
+            this.tocEl.addEventListener('dblclick', e => {
+                const titleSpan = e.target.closest('.toc-title-text');
+                if (titleSpan) this.editTitle(titleSpan);
+            });
+
+            document.getElementById('addFrontMatterBtn').addEventListener('click', () => this.addFrontMatterPage());
+            document.getElementById('addChapterBtn').addEventListener('click', () => this.addChapter());
+            document.getElementById('addPageBtn').addEventListener('click', () => this.addPage());
+
+            document.querySelector('.theme-buttons').addEventListener('click', e => {
+                if (e.target.tagName === 'BUTTON') {
+                    this.settings.theme = e.target.dataset.theme;
+                    this.applySettings(); this.saveData('ebook_forge_settings', this.settings);
+                }
+            });
+            document.getElementById('fontSize').addEventListener('input', e => {
+                this.settings.fontSize = e.target.value; this.applySettings(); this.saveData('ebook_forge_settings', this.settings);
+            });
+            document.getElementById('lineHeight').addEventListener('input', e => {
+                this.settings.lineHeight = e.target.value; this.applySettings(); this.saveData('ebook_forge_settings', this.settings);
+            });
+            
+            document.getElementById('exportBtn').addEventListener('click', () => this.exportAsHtml());
+            document.getElementById('newBookBtn').addEventListener('click', () => this.createNewBook());
+
+            document.getElementById('modalCancelBtn').addEventListener('click', () => this.hideModal());
+            document.getElementById('modalConfirmBtn').addEventListener('click', () => {
+                if (this.confirmCallback) this.confirmCallback();
+                this.hideModal();
+            });
+        }
+
+        addFrontMatterPage() {
+            const title = prompt("新しいページのタイトル (例: 前書き):", "前書き");
+            if (!title) return;
+            const newPageId = crypto.randomUUID();
+            this.book.frontMatterPages.push({ id: newPageId, title, content: `<p>新しいページ</p>` });
+            this.activePageId = newPageId;
+            this.saveAndRender();
+        }
+
+        addChapter() {
+            const title = prompt("新しい章のタイトル:", `第${this.book.chapters.length + 1}章`);
+            if (!title) return;
+            const newPageId = crypto.randomUUID();
+            this.book.chapters.push({ id: crypto.randomUUID(), title, pages: [{ id: newPageId, content: `<p>新しい章の開始</p>` }] });
+            this.activePageId = newPageId;
+            this.saveAndRender();
+        }
+
+        addPage() {
+            const { chapter } = this.findPage(this.activePageId, true) || {};
+            if (!chapter) { alert("ページを追加する章を選択してください。"); return; }
+            const newPageId = crypto.randomUUID();
+            chapter.pages.push({ id: newPageId, content: `<p>新しいページ</p>` });
+            this.activePageId = newPageId;
+            this.saveAndRender();
+        }
+        
+        editTitle(span) {
+            span.contentEditable = true;
+            span.focus();
+            const originalText = span.textContent;
+            const onFinish = () => {
+                span.contentEditable = false;
+                span.removeEventListener('blur', onFinish);
+                span.removeEventListener('keydown', onKeydown);
+                const newTitle = span.textContent.trim();
+                if (newTitle && newTitle !== originalText) {
+                    const { id, type } = span.dataset;
+                    let item;
+                    if (type === 'chapter') item = this.book.chapters.find(c => c.id === id);
+                    else if (type === 'frontMatter') item = this.book.frontMatterPages.find(p => p.id === id);
+                    
+                    if (item) {
+                        item.title = newTitle;
+                        this.saveAndRender();
+                    }
+                } else {
+                    span.textContent = originalText;
+                }
+            };
+            const onKeydown = (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); onFinish(); }
+                if (e.key === 'Escape') { span.textContent = originalText; onFinish(); }
+            };
+            span.addEventListener('blur', onFinish);
+            span.addEventListener('keydown', onKeydown);
+        }
+
+        deleteChapter(chapterId) {
+            if (this.book.chapters.length <= 1 && this.book.frontMatterPages.length === 0) { alert("最後のコンテンツは削除できません。"); return; }
+            this.showModal('この章とその中のすべてのページを削除しますか？', () => {
+                this.book.chapters = this.book.chapters.filter(c => c.id !== chapterId);
+                if (!this.findPage(this.activePageId)) {
+                    this.activePageId = this.book.frontMatterPages[0]?.id || this.book.chapters[0]?.pages[0]?.id || null;
+                }
+                this.saveAndRender();
+            });
+        }
+
+        deletePage(pageId) {
+            const { chapter } = this.findPage(pageId, true);
+            if (chapter && chapter.pages.length <= 1) { alert("章の中の最後のページは削除できません。"); return; }
+            this.showModal('このページを削除しますか？', () => {
+                chapter.pages = chapter.pages.filter(p => p.id !== pageId);
+                if (this.activePageId === pageId) {
+                    this.activePageId = chapter.pages[0]?.id || this.book.frontMatterPages[0]?.id || this.book.chapters[0]?.pages[0]?.id || null;
+                }
+                this.saveAndRender();
+            });
+        }
+
+        deleteFrontMatterPage(pageId) {
+            if (this.book.chapters.length === 0 && this.book.frontMatterPages.length <= 1) { alert("最後のコンテンツは削除できません。"); return; }
+             this.showModal('このページを削除しますか？', () => {
+                this.book.frontMatterPages = this.book.frontMatterPages.filter(p => p.id !== pageId);
+                if (this.activePageId === pageId) {
+                    this.activePageId = this.book.frontMatterPages[0]?.id || this.book.chapters[0]?.pages[0]?.id || null;
+                }
+                this.saveAndRender();
+            });
+        }
+        
+        createNewBook() {
+            this.showModal('現在の作品を消去して、新しい作品を始めますか？この操作は元に戻せません。', () => {
+                localStorage.removeItem('ebook_forge_book');
+                window.location.reload();
+            });
+        }
+
+        setActivePage(pageId) { this.activePageId = pageId; this.render(); }
+
+        exportAsHtml() {
+            const frontMatterHtml = this.book.frontMatterPages.map(page => 
+                `<h2>${this.escapeHtml(page.title)}</h2>\n<div class="page">${page.content}</div>`
+            ).join('\n');
+
+            const chaptersHtml = this.book.chapters.map(chapter => 
+                `<h2>${this.escapeHtml(chapter.title)}</h2>\n` +
+                chapter.pages.map(page => `<div class="page">${page.content}</div>`).join('\n')
+            ).join('\n');
+
+            const template = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>${this.escapeHtml(this.book.title)}</title><style>body{font-family:sans-serif;max-width:800px;margin:2rem auto;line-height:1.7;}.page{margin-bottom:2rem;padding-bottom:2rem;border-bottom:1px solid #eee;}</style></head><body><h1>${this.escapeHtml(this.book.title)}</h1><p><em>by ${this.escapeHtml(this.book.author)}</em></p><hr>${frontMatterHtml}<hr>${chaptersHtml}</body></html>`;
+            const blob = new Blob([template], { type: 'text/html' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `${this.book.title.replace(/\s/g, '_') || 'ebook'}.html`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+        }
+
+        findPage(pageId, includeContext = false) {
+            for (const page of this.book.frontMatterPages) {
+                if (page.id === pageId) return includeContext ? { page, type: 'frontMatter' } : page;
+            }
+            for (const chapter of this.book.chapters) {
+                for (const page of chapter.pages) {
+                    if (page.id === pageId) return includeContext ? { page, chapter, type: 'chapterPage' } : page;
+                }
+            }
+            return null;
+        }
+
+        saveAndRender() { this.saveData('ebook_forge_book', this.book); this.render(); }
+        createStars() {
+            const c = document.getElementById('stars'); for (let i = 0; i < 50; i++) { const s = document.createElement('div'); s.className = 'star'; s.style.left = `${Math.random()*100}%`; s.style.top = `${Math.random()*100}%`; const z = Math.random()*2+1; s.style.width=`${z}px`; s.style.height=`${z}px`; s.style.animationDelay=`${Math.random()*3}s`; c.appendChild(s); }
+        }
+        escapeHtml(str) { const p = document.createElement('p'); p.textContent = str; return p.innerHTML; }
+        showModal(message, onConfirm) {
+            document.getElementById('modalMessage').textContent = message;
+            this.confirmCallback = onConfirm;
+            this.modalEl.style.display = 'flex';
+        }
+        hideModal() { this.modalEl.style.display = 'none'; this.confirmCallback = null; }
+    }
+
+    window.addEventListener('load', () => new EbookForgeApp());
+    </script>
+</body>
+</html>
